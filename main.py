@@ -3,8 +3,9 @@ from __future__ import annotations
 import logging
 import sys
 from dataclasses import replace
+from datetime import datetime, timezone
 
-from news_agent import classifier, digest, fetcher, scraper, store, wilayah
+from news_agent import classifier, digest, fetcher, scraper, storage, store, wilayah
 from news_agent.config import Config
 from news_agent.telegram import Telegram
 
@@ -17,6 +18,7 @@ log = logging.getLogger("main")
 
 def jalankan(cfg: Config) -> int:
     cfg.validate()
+    started_at = datetime.now(timezone.utc)
     log.info(
         "Model: %s | feed: %d | jendela: %d jam",
         cfg.ollama_model,
@@ -28,7 +30,10 @@ def jalankan(cfg: Config) -> int:
         [fetcher.ambil_semua(cfg), scraper.ambil_semua_halaman(cfg)]
     )
     log.info("Total artikel terambil: %d", len(artikel))
+    total_artikel = len(artikel)
+
     artikel = wilayah.saring(artikel, cfg)[: cfg.max_articles]
+    relevan_count = len(artikel)
     log.info("Artikel relevan diproses: %d", len(artikel))
     if not artikel:
         log.info("Tidak ada artikel yang relevan dengan wilayah. Selesai.")
@@ -59,9 +64,18 @@ def jalankan(cfg: Config) -> int:
 
     if not Telegram(cfg).kirim_semua(pesan):
         log.error("Pengiriman gagal; state tidak disimpan agar bisa dicoba lagi.")
+        storage.append_run(
+            "sukabumi", None, started_at, datetime.now(timezone.utc), "failure",
+            total_artikel, relevan_count, len(baru), 0, "Telegram gagal",
+        )
         return 1
 
     store.simpan(cfg.state_file, seen, [a.uid for a in baru])
+    storage.append_artikel("sukabumi", baru, label)
+    storage.append_run(
+        "sukabumi", None, started_at, datetime.now(timezone.utc), "success",
+        total_artikel, relevan_count, len(baru), len(pesan), "",
+    )
     log.info("Selesai. %d artikel disimpan ke state.", len(baru))
     return 0
 
