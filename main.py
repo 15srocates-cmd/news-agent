@@ -72,6 +72,7 @@ def jalankan(cfg: Config) -> int:
 
     store.simpan(cfg.state_file, seen, [a.uid for a in baru])
     storage.append_artikel("sukabumi", baru, label)
+    storage.simpan_json("sukabumi", baru, label)
     storage.append_run(
         "sukabumi", None, started_at, datetime.now(timezone.utc), "success",
         total_artikel, relevan_count, len(baru), len(pesan), "",
