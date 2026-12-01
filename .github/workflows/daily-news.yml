@@ -31,6 +31,10 @@ env:
   WILAYAH_PRIORITAS: "Kota Sukabumi,Pemkot Sukabumi,Wali Kota Sukabumi,DPRD Kota Sukabumi,Polres Sukabumi Kota,Baros,Cibeureum,Cikole,Citamiang,Gunungpuyuh,Lembursitu,Warudoyong"
   WILAYAH_KOTA: "Kota Sukabumi,Sukabumi Kota,Pemkot Sukabumi,Wali Kota Sukabumi,DPRD Kota Sukabumi,Polres Sukabumi Kota,Polres Kota Sukabumi,Pemda Kota Sukabumi,Pemkot,Wali Kota,DPRD Kota,Polres Kota,Pemda Kota"
   WILAYAH_KABUPATEN: "Kabupaten Sukabumi,Pemkab Sukabumi,Bupati Sukabumi,DPRD Kabupaten Sukabumi,Polres Sukabumi,Pemda Kabupaten Sukabumi"
+  # Trek khusus DPD PKS Kota Sukabumi: Google News, jendela 72 jam, bagian sendiri
+  PKS_FEEDS: "https://news.google.com/rss/search?q=%22DPD+PKS+Kota+Sukabumi%22+OR+%22PKS+Kota+Sukabumi%22+when%3A7d&hl=id&gl=ID&ceid=ID:id,https://news.google.com/rss/search?q=%22PKS+Kota+Sukabumi%22+when%3A7d&hl=id&gl=ID&ceid=ID:id"
+  PKS_LOOKBACK_HOURS: "168"
+  PKS_TOP: "5"
 
 jobs:
   digest:

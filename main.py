@@ -4,7 +4,7 @@ import logging
 import sys
 from dataclasses import replace
 
-from news_agent import classifier, digest, fetcher, scraper, store, wilayah
+from news_agent import classifier, digest, fetcher, pks, scraper, store, wilayah
 from news_agent.config import Config
 from news_agent.telegram import Telegram
 
@@ -18,18 +18,36 @@ log = logging.getLogger("main")
 def jalankan(cfg: Config) -> int:
     cfg.validate()
     log.info(
-        "Model: %s | feed: %d | jendela: %d jam",
+        "Model: %s | feed: %d (+%d PKS) | jendela: %d jam (%d jam PKS)",
         cfg.ollama_model,
         len(cfg.feeds),
+        len(cfg.pks_feeds),
         cfg.lookback_hours,
+        cfg.pks_lookback_hours,
     )
 
     artikel = fetcher.gabungkan(
-        [fetcher.ambil_semua(cfg), scraper.ambil_semua_halaman(cfg)]
+        [
+            fetcher.ambil_semua(
+                cfg, feeds=cfg.pks_feeds, jam=cfg.pks_lookback_hours, tag="pks"
+            ),
+            fetcher.ambil_semua(cfg),
+            scraper.ambil_semua_halaman(cfg),
+        ]
     )
     log.info("Total artikel terambil: %d", len(artikel))
-    artikel = wilayah.saring(artikel, cfg)[: cfg.max_articles]
-    log.info("Artikel relevan diproses: %d", len(artikel))
+
+    artikel_pks = [a for a in artikel if pks.deteksi(a, cfg)]
+    relevan = wilayah.saring(artikel, cfg)[: cfg.max_articles]
+    dipilih = {a.uid for a in relevan}
+    # Berita DPD PKS Kota Sukabumi tidak boleh tergusur kuota MAX_ARTICLES.
+    tambahan_pks = [a for a in artikel_pks if a.uid not in dipilih]
+    artikel = fetcher.urutkan(relevan + tambahan_pks)
+    log.info(
+        "Artikel relevan diproses: %d (termasuk %d DPD PKS Kota Sukabumi)",
+        len(artikel),
+        sum(1 for a in artikel if pks.deteksi(a, cfg)),
+    )
     if not artikel:
         log.info("Tidak ada artikel yang relevan dengan wilayah. Selesai.")
         return 0
@@ -49,7 +67,7 @@ def jalankan(cfg: Config) -> int:
     for i, a in enumerate(baru, 1):
         log.info("[%d/%d] %s", i, len(baru), a.title[:70])
         hasil = klasi.klasifikasikan(a)
-        tambahan = wilayah.bonus(a, cfg)
+        tambahan = wilayah.bonus(a, cfg) + pks.bonus(a, cfg)
         if tambahan:
             hasil = replace(hasil, penting=min(10, hasil.penting + tambahan))
         label.append(hasil)

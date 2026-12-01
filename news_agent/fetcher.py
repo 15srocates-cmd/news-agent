@@ -46,6 +46,8 @@ class Article:
     summary: str
     source: str
     published: datetime | None
+    # Penanda asal feed, mis. "pks" untuk feed khusus DPD PKS Kota Sukabumi.
+    tag: str = ""
 
     @property
     def uid(self) -> str:
@@ -84,7 +86,15 @@ def _sumber(feed_url: str, entry) -> str:
     return feed_url.split("/")[2] if "//" in feed_url else feed_url
 
 
-def ambil_satu(url: str, cfg: Config) -> list[Article]:
+def pangkas_sumber(judul: str, sumber: str) -> str:
+    """Buang akhiran " - Nama Media" yang ditambahkan Google News."""
+    akhiran = f" - {sumber}".lower()
+    if sumber and judul.lower().endswith(akhiran):
+        return judul[: -len(akhiran)].rstrip(" -–—")
+    return judul
+
+
+def ambil_satu(url: str, cfg: Config, jam: int | None = None, tag: str = "") -> list[Article]:
     hasil: list[Article] = []
     try:
         with sesi_http() as sesi:
@@ -103,7 +113,7 @@ def ambil_satu(url: str, cfg: Config) -> list[Article]:
         log.warning("Feed tidak terbaca %s: %s", url, parsed.bozo_exception)
         return hasil
 
-    batas = datetime.now(timezone.utc) - timedelta(hours=cfg.lookback_hours)
+    batas = datetime.now(timezone.utc) - timedelta(hours=jam if jam is not None else cfg.lookback_hours)
     for entry in parsed.entries:
         judul = bersihkan(entry.get("title", ""), 300)
         tautan = urljoin(url, entry.get("link", "") or "")
@@ -114,18 +124,34 @@ def ambil_satu(url: str, cfg: Config) -> list[Article]:
         if waktu is not None and waktu < batas:
             continue
 
+        sumber = _sumber(url, entry)
+        ringkasan = bersihkan(entry.get("summary", entry.get("description", "")), 500)
+        # Google News hanya mengulang judul di elemen summary; buang agar tidak
+        # dipakai sebagai "ringkasan" oleh model.
+        bersih = pangkas_sumber(judul, sumber)
+        if ringkasan and normalisasi(ringkasan).startswith(normalisasi(bersih)):
+            ringkasan = ""
         hasil.append(
             Article(
-                title=judul,
+                title=bersih,
                 link=tautan,
-                summary=bersihkan(entry.get("summary", entry.get("description", "")), 500),
-                source=_sumber(url, entry),
+                summary=ringkasan,
+                source=sumber,
                 published=waktu,
+                tag=tag,
             )
         )
 
     log.info("%s -> %d artikel", url, len(hasil))
     return hasil
+
+
+def urutkan(artikel: list[Article]) -> list[Article]:
+    return sorted(
+        artikel,
+        key=lambda a: a.published or datetime.min.replace(tzinfo=timezone.utc),
+        reverse=True,
+    )
 
 
 def gabungkan(kumpulan: list[list[Article]], batas: int | None = None) -> list[Article]:
@@ -142,13 +168,15 @@ def gabungkan(kumpulan: list[list[Article]], batas: int | None = None) -> list[A
         judul_dipakai.add(kunci)
         hasil.append(artikel)
 
-    hasil.sort(
-        key=lambda a: a.published or datetime.min.replace(tzinfo=timezone.utc),
-        reverse=True,
-    )
+    hasil = urutkan(hasil)
     return hasil[:batas] if batas is not None else hasil
 
 
-def ambil_semua(cfg: Config) -> list[Article]:
+def ambil_semua(
+    cfg: Config,
+    feeds: tuple[str, ...] | None = None,
+    jam: int | None = None,
+    tag: str = "",
+) -> list[Article]:
     # Tidak dipotong di sini: filter wilayah harus terjadi sebelum batas MAX_ARTICLES.
-    return gabungkan([ambil_satu(url, cfg) for url in cfg.feeds])
+    return gabungkan([ambil_satu(url, cfg, jam=jam, tag=tag) for url in (feeds or cfg.feeds)])

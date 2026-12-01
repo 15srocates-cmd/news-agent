@@ -77,6 +77,47 @@ DEFAULT_WILAYAH_KABUPATEN: tuple[str, ...] = (
     "Pemda Kabupaten Sukabumi",
 )
 
+# Feed khusus DPD PKS Kota Sukabumi. Google News dipakai karena media lokal
+# jarang punya tag khusus. Semua kueri memakai frasa berkutip agar hasilnya
+# benar-benar tentang PKS Kota Sukabumi, bukan sekadar menyebut "PKS".
+DEFAULT_PKS_FEEDS: tuple[str, ...] = (
+    "https://news.google.com/rss/search?q=%22DPD+PKS+Kota+Sukabumi%22+OR+%22PKS+Kota+Sukabumi%22+when%3A7d&hl=id&gl=ID&ceid=ID:id",
+    "https://news.google.com/rss/search?q=%22PKS+Kota+Sukabumi%22+when%3A7d&hl=id&gl=ID&ceid=ID:id",
+)
+
+# Penanda bahwa artikel memang tentang Partai Keadilan Sejahtera.
+DEFAULT_PKS_KATA: tuple[str, ...] = (
+    "pks",
+    "partai keadilan sejahtera",
+    "dpd pks",
+    "fraksi pks",
+    "kader pks",
+    "politikus pks",
+    "legislator pks",
+)
+
+# Penanda Kota Sukabumi untuk artikel yang datang dari feed berita umum.
+DEFAULT_PKS_KOTA: tuple[str, ...] = (
+    "kota sukabumi",
+    "sukabumi kota",
+    "dpd pks kota sukabumi",
+    "fraksi pks dprd kota sukabumi",
+    "dprd kota sukabumi",
+    "pemkot sukabumi",
+    "wali kota sukabumi",
+)
+
+# Penanda Kabupaten Sukabumi; artikel dengan penanda ini tidak masuk bagian PKS.
+DEFAULT_PKS_KABUPATEN: tuple[str, ...] = (
+    "kabupaten sukabumi",
+    "kab sukabumi",
+    "dprd kabupaten sukabumi",
+    "dprd kab sukabumi",
+    "pemkab sukabumi",
+    "pemda kabupaten sukabumi",
+    "bupati sukabumi",
+)
+
 KATEGORI: tuple[str, ...] = (
     "Politik",
     "Ekonomi",
@@ -160,6 +201,18 @@ class Config:
         default_factory=lambda: _daftar_env("HTML_PAGES", DEFAULT_HTML_PAGES)
     )
     html_max_links: int = field(default_factory=lambda: _int_env("HTML_MAX_LINKS", 12))
+
+    # Trek khusus DPD PKS Kota Sukabumi.
+    pks_feeds: tuple[str, ...] = field(
+        default_factory=lambda: _daftar_env("PKS_FEEDS", DEFAULT_PKS_FEEDS)
+    )
+    pks_lookback_hours: int = field(default_factory=lambda: _int_env("PKS_LOOKBACK_HOURS", 168))
+    pks_top: int = field(default_factory=lambda: _int_env("PKS_TOP", 5))
+    pks_kata: tuple[str, ...] = field(default_factory=lambda: _daftar_env("PKS_KATA", DEFAULT_PKS_KATA))
+    pks_kota: tuple[str, ...] = field(default_factory=lambda: _daftar_env("PKS_KOTA", DEFAULT_PKS_KOTA))
+    pks_kabupaten: tuple[str, ...] = field(
+        default_factory=lambda: _daftar_env("PKS_KABUPATEN", DEFAULT_PKS_KABUPATEN)
+    )
 
     request_timeout: int = field(default_factory=lambda: _int_env("REQUEST_TIMEOUT", 15))
     state_file: str = field(default_factory=lambda: os.getenv("STATE_FILE", "state/seen.json"))

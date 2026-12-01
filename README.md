@@ -2,6 +2,8 @@
 
 Agen otomatis yang tiap hari mengambil berita RSS berbahasa Indonesia, **memfilternya agar fokus di Kota Sukabumi**, mengkategorikannya dengan **model lokal gratis** (Ollama), lalu mengirim ringkasan ke Telegram. Dijalankan gratis lewat **GitHub Actions**.
 
+Sejak Desember 2026 ada **trek khusus DPD PKS Kota Sukabumi**: bagian tersendiri di awal pesan harian yang memantau berita DPD PKS Kota Sukabumi, Fraksi PKS DPRD Kota Sukabumi, dan kader/tokoh PKS tingkat kota (berita Kabupaten Sukabumi dibuang).
+
 ## Catatan penting: Ollama vs GitHub Actions
 
 Ollama berjalan di komputer lokal, sementara GitHub Actions berjalan di cloud. Keduanya tetap bisa dipakai bersama dengan cara:
@@ -25,7 +27,8 @@ news-agent/
     ├── fetcher.py                     # ambil + bersihkan + dedup RSS
     ├── scraper.py                     # ambil artikel dari halaman HTML biasa
     ├── classifier.py                  # klasifikasi via Ollama API
-    ├── digest.py                      # susun pesan Telegram
+    ├── digest.py                      # susun pesan Telegram (termasuk blok DPD PKS)
+    ├── pks.py                         # deteksi berita DPD PKS Kota Sukabumi
     ├── wilayah.py                     # filter & prioritas Kota Sukabumi
     ├── store.py                       # simpan daftar artikel yang sudah dikirim
     └── telegram.py                    # kirim pesan (dengan retry)
@@ -81,6 +84,12 @@ Semua lewat environment variable di `daily-news.yml` (bagian `env:`) atau file `
 | `RSS_FEEDS` | Radar Sukabumi, Media Sukabumi, SukabumiSatu, SukabumiHariIni, SukabumiKu, Antara Jabar, Antara | Daftar RSS, dipisah koma |
 | `HTML_PAGES` | Sukabumiupdate, KabarIndah, SukabumiKini | **Alamat website HTML biasa**, dipisah koma. Artikel di-scrape dari halaman ini |
 | `HTML_MAX_LINKS` | `12` | Maksimal artikel yang diambil per halaman HTML |
+| `PKS_FEEDS` | 2 kueri Google News (`"DPD PKS Kota Sukabumi"`, `"PKS Kota Sukabumi"`) | Feed khusus trek DPD PKS Kota Sukabumi, dipisah koma. Harus memakai frasa berkutip agar hasilnya presisi |
+| `PKS_LOOKBACK_HOURS` | `168` | Jendela waktu feed PKS (7 hari). Berita yang sudah pernah dikirim tidak diulang karena ada state |
+| `PKS_TOP` | `5` | Maksimal berita DPD PKS yang ditampilkan per hari |
+| `PKS_KATA` | `PKS`, `Partai Keadilan Sejahtera`, `Fraksi PKS`, dll. | Penanda partai untuk artikel dari feed umum |
+| `PKS_KOTA` | `Kota Sukabumi`, `DPRD Kota Sukabumi`, `Pemkot`, dll. | Penanda Kota Sukabumi untuk artikel dari feed umum |
+| `PKS_KABUPATEN` | `Kabupaten Sukabumi`, `DPRD Kabupaten Sukabumi`, `Bupati`, dll. | Artikel dengan penanda ini **tidak** masuk blok DPD PKS |
 | `WILAYAH_MODE` | `kota` | `kota` = **hanya Kota Sukabumi**; `wajib` = Sukabumi (kota + kabupaten); `opsional` = tanpa filter |
 | `WILAYAH_KEYWORDS` | Sukabumi + 7 kecamatan | Kata kunci untuk mode `wajib` |
 | `WILAYAH_PRIORITAS` | Kota Sukabumi, Pemkot, 7 kecamatan | Kata kunci yang menaikkan skor penting +2 |
@@ -98,13 +107,14 @@ Kategori bawaan: Politik, Ekonomi, Teknologi, Olahraga, Hukum, Sosial, Kesehatan
 
 ## Cara kerja singkat
 
-1. Ambil semua RSS **dan halaman HTML** (`HTML_PAGES`) → buang artikel lebih tua dari 24 jam → hilangkan duplikat (URL + judul).
+1. Ambil semua RSS **dan halaman HTML** (`HTML_PAGES`) → buang artikel lebih tua dari 24 jam → hilangkan duplikat (URL + judul). Trek PKS mengambil feed tambahan (`PKS_FEEDS`) dengan jendela 7 hari.
 2. **Filter wilayah** (`news_agent/wilayah.py`) dengan `WILAYAH_MODE=kota`: lolos bila menyebut penanda kuat Kota Sukabumi (Kota Sukabumi, Pemkot, Wali Kota, DPRD Kota, Polres Sukabumi Kota), **atau** salah satu dari 7 kecamatan (Baros, Cibeureum, Cikole, Citamiang, Gunungpuyuh, Lembursitu, Warudoyong) tanpa disertai penanda Kabupaten Sukabumi (Cidahu, Cikidang, Pemkab, Bupati, dll. otomatis gugur). Filter ini dilakukan **sebelum** pembatasan `MAX_ARTICLES`, supaya berita nasional tidak mendesak berita Kota Sukabumi keluar.
-3. Bandingkan dengan `state/seen.json` → hanya artikel baru (maks. `MAX_ARTICLES`) yang diproses.
-4. Tiap artikel dikirim ke Ollama dengan prompt JSON: `kategori`, `ringkasan`, `penting` (1–10). Berita yang spesifik menyebut **Kota** Sukabumi/Pemkot/kecamatan mendapat **bonus +2** agar muncul lebih atas.
-5. Kelompokkan per kategori, urutkan berdasarkan skor penting, ambil top 3.
-6. Kirim ke Telegram dalam beberapa pesan (maks. ~3500 karakter per pesan).
-7. Simpan daftar artikel ke state **hanya setelah pengiriman berhasil** — jadi kalau Telegram gagal, besoknya dicoba lagi tanpa duplikat.
+3. **Trek DPD PKS Kota Sukabumi** (`news_agent/pks.py`) menandai artikel yang membahas PKS tingkat kota — baik dari feed PKS khusus maupun feed lokal yang menyebut PKS + penanda Kota Sukabumi. Artikel bertanda Kabupaten Sukabumi ditolak. Berita PKS diberi bonus penting +3 dan tidak bisa tergusur kuota `MAX_ARTICLES`.
+4. Bandingkan dengan `state/seen.json` → hanya artikel baru (maks. `MAX_ARTICLES`) yang diproses.
+5. Tiap artikel dikirim ke Ollama dengan prompt JSON: `kategori`, `ringkasan`, `penting` (1–10). Berita yang spesifik menyebut **Kota** Sukabumi/Pemkot/kecamatan mendapat **bonus +2** agar muncul lebih atas.
+6. Susun pesan: blok **🕌 DPD PKS KOTA SUKABUMI** selalu muncul di awal (maks. `PKS_TOP` berita, atau "Belum ada berita baru."), lalu kategori lain diurutkan berdasarkan skor penting, top 3 per kategori.
+7. Kirim ke Telegram dalam beberapa pesan (maks. ~3500 karakter per pesan).
+8. Simpan daftar artikel ke state **hanya setelah pengiriman berhasil** — jadi kalau Telegram gagal, besoknya dicoba lagi tanpa duplikat.
 
 ## Jalankan di lokal (opsional)
 
